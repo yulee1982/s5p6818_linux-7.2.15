@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Shared board definition for the FriendlyElec octa-core S5P6818 boards
+ * (NanoPi M3, NanoPi Fire3, NanoPC-T3 and NanoPC-T3+). It enables only the
+ * peripherals every one of them carries: the debug UART, the micro-SD slot,
+ * the gigabit PHY, the I2C buses, the PWMs and the green status LED. The
+ * board-specific blocks (on-board eMMC, SDIO WiFi, Bluetooth and the ES8316
+ * audio codec) stay disabled here and are enabled by the per-board .dts of the
+ * board that actually has them. RAM size is written into /memory by u-boot
+ * (ft_board_setup), so the value here is only a fallback. See s5p6818.dtsi for
+ * the SoC nodes.
+ */
+
+#include "s5p6818.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/thermal/thermal.h>
+
+/ {
+	aliases {
+		serial0 = &uart0;
+		/*
+		 * Pin the mmc host numbering so mmcblkN is stable: without this
+		 * the non-removable eMMC races the polled SD for mmcblk0 and
+		 * root=/dev/mmcblk0p1 becomes unreliable. SD=0, WiFi(SDIO)=1,
+		 * eMMC=2 -> SD is mmcblk0, eMMC is mmcblk2.
+		 */
+		mmc0 = &mmc0;	/* SD card   (c0062000) */
+		mmc1 = &mmc1;	/* SDIO WiFi (c0068000) */
+		mmc2 = &mmc2;	/* eMMC      (c0069000) */
+	};
+
+	chosen {
+		bootargs = "console=tty0 console=ttySAC0,115200n8 earlycon=s5pv210,mmio32,0xc00a1000";
+		stdout-path = "serial0:115200n8";
+	};
+
+	/* Placeholder - the real size (1 GiB on Fire3/M3/T3, 2 GiB on T3+) is
+	 * written here by u-boot per board. */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x80000000>;	/* 2 GiB fallback */
+	};
+
+	/* On-board green status LED (active low). Heartbeat by default. */
+	leds {
+		compatible = "gpio-leds";
+		green_led: led-green {
+			label = "green:status";
+			gpios = <&gpio_b 12 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
+
+	/* Power MCU, switches the main 5 V rail */
+	i2c-pmu {
+		compatible = "i2c-gpio";
+		sda-gpios = <&gpio_e 31 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&gpio_e 30 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <5>;	/* ~100 kHz */
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmu@2d {
+			compatible = "friendlyarm,spu1705";
+			reg = <0x2d>;
+
+			regulators {
+				vdd_arm: dcdc1 {
+					regulator-name = "vdd_arm";
+					regulator-min-microvolt = <1000000>;
+					regulator-max-microvolt = <1205000>;
+					regulator-always-on;
+				};
+			};
+		};
+	};
+
+	/*
+	 * Vendor kernel voltages, but 1.0 V below 800 MHz: the MCU keeps its
+	 * voltage over a crash, and the bootloader starts at 800 MHz.
+	 */
+	cpu_opp_table: opp-table {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-600000000 {
+			opp-hz = /bits/ 64 <600000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-700000000 {
+			opp-hz = /bits/ 64 <700000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-800000000 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+			opp-suspend;	/* the boot firmware also uses 800 MHz */
+		};
+
+		opp-900000000 {
+			opp-hz = /bits/ 64 <900000000>;
+			opp-microvolt = <1000000 1000000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-1000000000 {
+			opp-hz = /bits/ 64 <1000000000>;
+			opp-microvolt = <1040000 1040000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-1100000000 {
+			opp-hz = /bits/ 64 <1100000000>;
+			opp-microvolt = <1040000 1040000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-1200000000 {
+			opp-hz = /bits/ 64 <1200000000>;
+			opp-microvolt = <1100000 1100000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-1300000000 {
+			opp-hz = /bits/ 64 <1300000000>;
+			opp-microvolt = <1140000 1140000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+
+		opp-1400000000 {
+			opp-hz = /bits/ 64 <1400000000>;
+			opp-microvolt = <1200000 1200000 1205000>;
+			clock-latency-ns = <150000>;
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&mmc0 {		/* micro-SD slot */
+	status = "okay";
+};
+
+&gmac0 {
+	status = "okay";
+	phy-handle = <&rtl_phy>;
+	/* RTL8211E hardware reset on gpioe-22 (active low). */
+	snps,reset-gpio = <&gpio_e 22 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	snps,reset-delays-us = <0 10000 30000>;
+};
+
+&mdio0 {
+	rtl_phy: ethernet-phy@7 {	/* RTL8211E, id 0x001cc915 */
+		reg = <7>;
+	};
+};
+
+&i2c_0 {
+	status = "okay";
+};
+
+&i2c_1 {
+	status = "okay";
+};
+
+&i2c_2 {
+	status = "okay";
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pins &pwm1_pins &pwm2_pins &pwm3_pins>;
+	status = "okay";
+};
+
+/* HDMI is present on all these boards (WIP bring-up). */
+&display {
+	status = "okay";
+};
+
+/* HDMI audio: SoC S/PDIF-TX -> HDMI S/PDIF input -> monitor. */
+&spdiftx {
+	status = "okay";
+};
+
+/ {
+	spdif_dit: spdif-dit {
+		compatible = "linux,spdif-dit";
+		#sound-dai-cells = <0>;
+	};
+
+	sound_hdmi: sound-hdmi {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "S5P6818-HDMI";
+
+		simple-audio-card,cpu {
+			sound-dai = <&spdiftx>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&spdif_dit>;
+		};
+	};
+};
+
+&clock_pll {
+	nexell,pll1-cpu-only;
+};
+
+&cpu0 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu1 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu2 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu3 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu4 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu5 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu6 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu7 {
+	clocks = <&clock_pll 1>;
+	cpu-supply = <&vdd_arm>;
+	operating-points-v2 = <&cpu_opp_table>;
+	#cooling-cells = <2>;
+};
+
+&cpu_thermal {
+	cooling-maps {
+		map0 {
+			trip = <&cpu_alert>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
