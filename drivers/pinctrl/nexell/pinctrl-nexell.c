@@ -1192,7 +1192,7 @@ static int __init nexell_pinctrl_drv_register(void)
 }
 postcore_initcall(nexell_pinctrl_drv_register);
 
-+static void __exit nexell_pinctrl_drv_unregister(void)
+static void __exit nexell_pinctrl_drv_unregister(void)
 {
 	platform_driver_unregister(&nexell_pinctrl_driver);
 }
