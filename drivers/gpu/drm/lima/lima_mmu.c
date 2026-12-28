@@ -150,13 +150,35 @@ void lima_mmu_switch_vm(struct lima_ip *ip, struct lima_vm *vm)
 			      !(v & LIMA_MMU_STATUS_STALL_ACTIVE));
 }
 
+/*
+ * A core whose MMU is in page fault mode keeps the faulting transaction
+ * outstanding and cannot stop its bus for a hard reset. Let it complete:
+ * switch to the fault flush page directory, which maps every VA to one
+ * scratch page, and leave page fault mode.
+ */
+void lima_mmu_page_fault_flush(struct lima_ip *ip)
+{
+	struct lima_device *dev = ip->dev;
+
+	if (!(mmu_read(LIMA_MMU_STATUS) & LIMA_MMU_STATUS_PAGE_FAULT_ACTIVE))
+		return;
+
+	dev_dbg(dev->dev, "%s flush page fault\n", lima_ip_name(ip));
+
+	mmu_write(LIMA_MMU_DTE_ADDR, dev->fault_flush_dma);
+	mmu_write(LIMA_MMU_COMMAND, LIMA_MMU_COMMAND_ZAP_CACHE);
+	mmu_write(LIMA_MMU_COMMAND, LIMA_MMU_COMMAND_PAGE_FAULT_DONE);
+}
+
 void lima_mmu_page_fault_resume(struct lima_ip *ip)
 {
 	struct lima_device *dev = ip->dev;
 	u32 status = mmu_read(LIMA_MMU_STATUS);
 	u32 v;
 
-	if (status & LIMA_MMU_STATUS_PAGE_FAULT_ACTIVE) {
+	/* also after lima_mmu_page_fault_flush(), which leaves IRQs masked */
+	if ((status & LIMA_MMU_STATUS_PAGE_FAULT_ACTIVE) ||
+	    mmu_read(LIMA_MMU_DTE_ADDR) == dev->fault_flush_dma) {
 		dev_info(dev->dev, "%s resume\n", lima_ip_name(ip));
 
 		mmu_write(LIMA_MMU_INT_MASK, 0);

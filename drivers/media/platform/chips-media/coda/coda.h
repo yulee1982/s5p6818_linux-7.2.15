@@ -65,6 +65,7 @@ struct coda_devtype {
 	size_t			workbuf_size;
 	size_t			tempbuf_size;
 	size_t			iram_size;
+	bool			nexell;
 };
 
 struct coda_aux_buf {
@@ -80,6 +81,7 @@ struct coda_dev {
 	struct video_device	vfd[6];
 	struct device		*dev;
 	const struct coda_devtype *devtype;
+	struct vb2_mem_ops	dst_memops;
 	int			firmware;
 	struct vdoa_data	*vdoa;
 
@@ -169,6 +171,7 @@ struct coda_buffer_meta {
 	unsigned int		start;
 	unsigned int		end;
 	bool			last;
+	bool			header;
 };
 
 /* Per-queue, driver-specific private data */

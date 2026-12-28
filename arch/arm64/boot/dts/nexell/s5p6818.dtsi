@@ -290,6 +290,28 @@
 			status = "okay";
 		};
 
+		/* Video codec power switch and bus bridges. */
+		vpu_pd: power-controller@c0010d00 {
+			compatible = "nexell,s5p6818-vpu-pd";
+			reg = <0xc0010d00 0x10>, <0xc0011100 0x200>;
+			clocks = <&vpu_clk>;
+			resets = <&nexell_reset 61>, <&nexell_reset 62>,
+				 <&nexell_reset 63>;
+			#power-domain-cells = <0>;
+		};
+
+		/* Coda960 video codec. */
+		vpu: video-codec@c0080000 {
+			compatible = "nexell,s5p6818-vpu";
+			reg = <0xc0080000 0x4000>;
+			interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 47 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "bit", "jpeg";
+			clocks = <&vpu_clk>, <&vpu_clk>;
+			clock-names = "per", "ahb";
+			power-domains = <&vpu_pd>;
+		};
+
 		/* S/PDIF transmitter - wired to the HDMI audio input. */
 		spdiftx: spdiftx@c0059000 {
 			compatible = "nexell,nexell-spdif-tx";
@@ -717,6 +739,16 @@
 				cell-id = <21>;
 				clk-step = <1>;
 				clk-input = <0x2000>;	/* I_GATE_BCLK */
+				#clock-cells = <0>;
+			};
+
+			/* Video codec clock: BCLK and PCLK gated, cell-id 33. */
+			vpu_clk: vpu-clk@c00c7000 {
+				reg = <0xc00c7000 0x100>;
+				clock-output-names = "vpu";
+				cell-id = <33>;
+				clk-step = <1>;
+				clk-input = <0x3000>;	/* I_GATE_PCLK | I_GATE_BCLK */
 				#clock-cells = <0>;
 			};
 

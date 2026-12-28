@@ -94,6 +94,9 @@ struct lima_device {
 	struct lima_sched_pipe pipe[lima_pipe_num];
 
 	struct lima_vm *empty_vm;
+	/* page fault recovery: PD, PT and a scratch page mapping every VA */
+	u32 *fault_flush_cpu;
+	dma_addr_t fault_flush_dma;
 	uint64_t va_start;
 	uint64_t va_end;
 

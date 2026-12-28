@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config NEXELL_VPU_PM_DOMAIN
+	def_bool ARCH_NEXELL
+	depends on PM_GENERIC_DOMAINS && OF

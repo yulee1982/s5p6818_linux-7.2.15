@@ -9,6 +9,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/iopoll.h>
 #include <linux/irqreturn.h>
 #include <linux/kernel.h>
 #include <linux/log2.h>
@@ -248,6 +249,30 @@ static u32 coda_buffer_parse_headers(struct coda_ctx *ctx,
 	return size;
 }
 
+/* An MPEG-2/4 stream may start with a buffer that contains no picture */
+static bool coda_buffer_is_header(struct coda_ctx *ctx,
+				  struct vb2_v4l2_buffer *src_buf)
+{
+	u32 payload = vb2_get_plane_payload(&src_buf->vb2_buf, 0);
+	u8 *vaddr = vb2_plane_vaddr(&src_buf->vb2_buf, 0);
+	u8 picture_start[4] = { 0x00, 0x00, 0x01 };
+	u32 i;
+
+	if (ctx->codec->src_fourcc == V4L2_PIX_FMT_MPEG4)
+		picture_start[3] = 0xb6;
+	else if (ctx->codec->src_fourcc != V4L2_PIX_FMT_MPEG2)
+		return false;
+
+	if (!vaddr)
+		return false;
+
+	for (i = 0; i + 4 <= payload; i++)
+		if (!memcmp(vaddr + i, picture_start, 4))
+			return false;
+
+	return true;
+}
+
 static bool coda_bitstream_try_queue(struct coda_ctx *ctx,
 				     struct vb2_v4l2_buffer *src_buf)
 {
@@ -324,6 +349,7 @@ void coda_fill_bitstream(struct coda_ctx *ctx, struct list_head *buffer_list)
 {
 	struct vb2_v4l2_buffer *src_buf;
 	struct coda_buffer_meta *meta;
+	bool header;
 	u32 start;
 
 	lockdep_assert_held(&ctx->bitstream_mutex);
@@ -389,6 +415,7 @@ void coda_fill_bitstream(struct coda_ctx *ctx, struct list_head *buffer_list)
 
 		/* Buffer start position */
 		start = ctx->bitstream_fifo.kfifo.in;
+		header = !ctx->qsequence && coda_buffer_is_header(ctx, src_buf);
 
 		if (coda_bitstream_try_queue(ctx, src_buf)) {
 			/*
@@ -404,6 +431,7 @@ void coda_fill_bitstream(struct coda_ctx *ctx, struct list_head *buffer_list)
 				meta->timestamp = src_buf->vb2_buf.timestamp;
 				meta->start = start;
 				meta->end = ctx->bitstream_fifo.kfifo.in;
+				meta->header = header;
 				meta->last = src_buf->flags & V4L2_BUF_FLAG_LAST;
 				if (meta->last)
 					coda_dbg(1, ctx, "marking last meta");
@@ -1010,6 +1038,12 @@ err_clk_per:
 static void coda9_set_frame_cache(struct coda_ctx *ctx, u32 fourcc)
 {
 	u32 cache_size, cache_config;
+
+	if (ctx->dev->devtype->nexell) {
+		/* the i.MX6 values corrupt the chroma of predicted frames */
+		coda_write(ctx->dev, 0x7e0, CODA9_CMD_SET_FRAME_CACHE_CONFIG);
+		return;
+	}
 
 	if (ctx->tiled_map_type == GDI_LINEAR_FRAME_MAP) {
 		/* Luma 2x0 page, 2x6 cache, chroma 2x0 page, 2x4 cache size */
@@ -1852,10 +1886,11 @@ static void coda_decoder_drop_used_metas(struct coda_ctx *ctx)
 	/*
 	 * All metas that end at or before the RD pointer (fifo out),
 	 * are now consumed by the VPU and should be released.
+	 * The RD pointer may stop before the end of a header buffer.
 	 */
 	spin_lock(&ctx->buffer_meta_lock);
 	list_for_each_entry_safe(meta, tmp, &ctx->buffer_meta_list, list) {
-		if (ctx->bitstream_fifo.kfifo.out >= meta->end) {
+		if (meta->header || ctx->bitstream_fifo.kfifo.out >= meta->end) {
 			coda_dbg(2, ctx, "releasing meta: seq=%d start=%d end=%d\n",
 				 meta->sequence, meta->start, meta->end);
 
@@ -2635,6 +2670,7 @@ irqreturn_t coda_irq_handler(int irq, void *data)
 {
 	struct coda_dev *dev = data;
 	struct coda_ctx *ctx;
+	unsigned long busy;
 
 	/* read status register to attend the IRQ */
 	coda_read(dev, CODA_REG_BIT_INT_STATUS);
@@ -2655,7 +2691,9 @@ irqreturn_t coda_irq_handler(int irq, void *data)
 		coda_dbg(1, ctx, "task has been aborted\n");
 	}
 
-	if (coda_isbusy(ctx->dev)) {
+	/* the busy flag can stay set for about 1 us after the interrupt */
+	if (read_poll_timeout_atomic(coda_isbusy, busy, !busy, 1, 100, false,
+				     dev)) {
 		coda_dbg(1, ctx, "coda is still busy!!!!\n");
 		return IRQ_NONE;
 	}

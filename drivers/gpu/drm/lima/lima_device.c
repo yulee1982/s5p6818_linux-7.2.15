@@ -17,6 +17,10 @@
 #include "lima_dlbu.h"
 #include "lima_bcast.h"
 #include "lima_vm.h"
+#include "lima_regs.h"
+
+/* fault flush page directory, page table and scratch page */
+#define LIMA_FAULT_FLUSH_SIZE (3 * LIMA_PAGE_SIZE)
 
 struct lima_ip_desc {
 	char *name;
@@ -355,6 +359,7 @@ static void lima_fini_pp_pipe(struct lima_device *dev)
 int lima_device_init(struct lima_device *ldev)
 {
 	struct platform_device *pdev = to_platform_device(ldev->dev);
+	dma_addr_t dma;
 	int err, i;
 
 	dma_set_coherent_mask(ldev->dev, DMA_BIT_MASK(32));
@@ -384,7 +389,21 @@ int lima_device_init(struct lima_device *ldev)
 	ldev->empty_vm = lima_vm_create(ldev);
 	if (!ldev->empty_vm) {
 		err = -ENOMEM;
-		goto err_out1;
+		goto err_out2;
+	}
+
+	ldev->fault_flush_cpu = dma_alloc_wc(ldev->dev, LIMA_FAULT_FLUSH_SIZE,
+					     &dma, GFP_KERNEL);
+	if (!ldev->fault_flush_cpu) {
+		err = -ENOMEM;
+		goto err_out_vm;
+	}
+	ldev->fault_flush_dma = dma;
+	for (i = 0; i < LIMA_PAGE_ENT_NUM; i++) {
+		ldev->fault_flush_cpu[i] =
+			(dma + LIMA_PAGE_SIZE) | LIMA_VM_FLAG_PRESENT;
+		ldev->fault_flush_cpu[LIMA_PAGE_ENT_NUM + i] =
+			(dma + 2 * LIMA_PAGE_SIZE) | LIMA_VM_FLAGS_UNCACHE;
 	}
 
 	ldev->iomem = devm_platform_ioremap_resource(pdev, 0);
@@ -425,12 +444,14 @@ err_out4:
 	while (--i >= 0)
 		lima_fini_ip(ldev, i);
 err_out3:
+	dma_free_wc(ldev->dev, LIMA_FAULT_FLUSH_SIZE,
+		    ldev->fault_flush_cpu, ldev->fault_flush_dma);
+err_out_vm:
+	lima_vm_put(ldev->empty_vm);
+err_out2:
 	if (ldev->dlbu_cpu)
 		dma_free_wc(ldev->dev, LIMA_PAGE_SIZE,
 			    ldev->dlbu_cpu, ldev->dlbu_dma);
-err_out2:
-	lima_vm_put(ldev->empty_vm);
-err_out1:
 	lima_regulator_fini(ldev);
 err_out0:
 	lima_clk_fini(ldev);
@@ -458,6 +479,8 @@ void lima_device_fini(struct lima_device *ldev)
 		dma_free_wc(ldev->dev, LIMA_PAGE_SIZE,
 			    ldev->dlbu_cpu, ldev->dlbu_dma);
 
+	dma_free_wc(ldev->dev, LIMA_FAULT_FLUSH_SIZE,
+		    ldev->fault_flush_cpu, ldev->fault_flush_dma);
 	lima_vm_put(ldev->empty_vm);
 
 	lima_regulator_fini(ldev);
